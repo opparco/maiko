@@ -1,6 +1,6 @@
 Maiko native runtime for Windows
 
-If this folder is named runtime inside an extracted maiko-runtime-kit-windows ZIP, it is only build inputs, not a playable package. Do not start its launcher. Open https://michidk.github.io/maiko/, choose Windows and your owned RGFX.EXE, build and extract the generated maiko-windows.zip instead. You can also choose Browser to build and play on the website. Nothing is uploaded.
+If this folder is named runtime inside an extracted maiko-runtime-kit-windows ZIP, it is only build inputs, not a playable package. Do not start its launcher. Open https://opparco.github.io/maiko/, choose Windows and your owned RGFX.EXE (or RGFX_JP.EXE for Japanese), build and extract the generated maiko-windows.zip instead. You can also choose Browser to build and play on the website. Nothing is uploaded.
 
 You need your own copy of The Elder Scrolls Adventures: Redguard. Keep these files together in a folder of their own that you can write to, not inside your game folder.
 
