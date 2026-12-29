@@ -1,0 +1,1 @@
+loc_13DFE7,jp_font_table

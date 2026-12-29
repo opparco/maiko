@@ -166,6 +166,41 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
     main = ticks
         .replace_all(&main, "mov $1, rg_bios_ticks")
         .into_owned();
+    if image.japanese {
+        // The Japanese cave loads variable addresses as immediates (see
+        // image.rs normalization). Point them at the named data labels so
+        // they resolve to host addresses, like fixup-referenced pointers.
+        // Guest data addresses resolve relative to final_version (loc_1A1DF3)
+        // in the emitted data segment; the offsets are the guest-address
+        // differences. The path template is rebuilt in writable BSS scratch
+        // past the cave's font-page cache, since its original home is in the
+        // read-only code segment.
+        for (before, after, count) in [
+            ("mov ebx, 0x906a4", "mov ebx, final_version+0x5e8b1", 1),
+            ("mov edx, 0x90a58", "mov edx, final_version+0x5ec65", 1),
+            ("mov edi, 0x90a58", "mov edi, final_version+0x5ec65", 1),
+            ("mov edx, 0xdaa68", "mov edx, final_version+0xa6c75", 2),
+            ("mov edi, 0xdaa68", "mov edi, final_version+0xa6c75", 1),
+            (
+                "mov edi, 0x13dfda",
+                "mov edi, final_version+0x91c1d\nmov dword [edi], 0x5c504a5f\nmov dword [edi+4], 0x3030414a\nmov dword [edi+8], 0x544e462e\nmov dword [edi+12], 0",
+                1,
+            ),
+            (
+                "cmp edx, [edi*4+0x13dfe7]",
+                "cmp edx, [jp_font_table+edi*4]",
+                1,
+            ),
+        ] {
+            if main.matches(before).count() != count {
+                return Err(format!(
+                    "Japanese assembly inventory changed: {before} x{}",
+                    main.matches(before).count()
+                ));
+            }
+            main = main.replace(before, after);
+        }
+    }
     let raw_data = regex(r"(?m)^(?:db|dw|dd) ")?;
     for address in [0xd933c, 0xd93cc, 0xd945c, 0xd94ec, 0xd9578, 0xd9604] {
         let label = format!("loc_{:X}:\n", image.address(address)?);
