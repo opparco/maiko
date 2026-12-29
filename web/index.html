@@ -7,14 +7,14 @@
   <meta name="description" content="Build Redguard from your own game files for Windows, Linux, macOS or browser play. Maiko builds locally on your device, without DOSBox or uploads.">
   <meta name="theme-color" content="#4a1a2a">
   <meta name="color-scheme" content="light">
-  <link rel="canonical" href="https://michidk.github.io/maiko/">
+  <link rel="canonical" href="https://opparco.github.io/maiko/">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Maiko">
   <meta property="og:title" content="Maiko: Redguard on desktop and in your browser">
   <meta property="og:description" content="Build Redguard for Windows, Linux, macOS or browser play from your own game files. No DOSBox, nothing uploaded.">
-  <meta property="og:url" content="https://michidk.github.io/maiko/">
-  <meta property="og:image" content="https://michidk.github.io/maiko/og.png">
+  <meta property="og:url" content="https://opparco.github.io/maiko/">
+  <meta property="og:image" content="https://opparco.github.io/maiko/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Maiko: The Elder Scrolls Adventures: Redguard, native on Windows and Linux">
@@ -24,7 +24,7 @@
   <script type="module" src="./main.js"></script>
 </head>
 <body>
-  <header><nav class="header-inner" aria-label="Main navigation"><span class="brand"><a class="wordmark" href="./">Maiko</a><a class="release" href="https://github.com/michidk/maiko/releases/latest">Latest release</a></span><a href="https://github.com/michidk/maiko">GitHub</a></nav></header>
+  <header><nav class="header-inner" aria-label="Main navigation"><span class="brand"><a class="wordmark" href="./">Maiko</a><a class="release" href="https://github.com/opparco/maiko/releases/latest">Latest release</a></span><a href="https://github.com/opparco/maiko">GitHub</a></nav></header>
   <main>
     <section class="introduction" aria-labelledby="title">
       <h1 id="title">Maiko</h1><p class="lead">Play <em>The Elder Scrolls Adventures: Redguard</em> <span id="runtime-description">natively on Windows, Linux and macOS.</span></p><p class="sub" id="intro-privacy">Requires your own copy of Redguard. Your executable stays on this device.</p>
@@ -81,10 +81,10 @@
     <section id="browser-instructions" class="instructions" aria-labelledby="next-title"><h2 id="next-title">Once your ZIP is ready</h2>
       <div id="windows-instructions"><ol><li>Extract the ZIP into <strong>its own folder</strong>, anywhere you can write to. Not into your game folder.</li><li>Double-click <code>launcher.exe</code>, the launcher. It looks for your game on its own, in the usual GOG folders among others. If it cannot find it, it asks once for the folder that contains <code>RGFX.EXE</code> and remembers your choice. Then it shows Redguard's original start window, drawn from your own <code>REDGUARD.EXE</code>; set fullscreen and other options under <strong>Game Options</strong>.</li><li>Click <strong>Play Redguard</strong>. The original book menu opens. Choose <strong>New Game</strong> or <strong>Continue</strong>.</li></ol></div>
       <div id="linux-instructions" hidden><ol><li>Extract the ZIP into <strong>its own folder</strong>, anywhere you can write to. Not into your game folder.</li><li>Run <code>./maiko</code>, the launcher. It looks for your game on its own; if it cannot find it, it asks for the folder that contains <code>RGFX.EXE</code> and remembers your choice. Then it shows Redguard's original start window, drawn from your own <code>REDGUARD.EXE</code>.</li><li>Click <strong>Play Redguard</strong>. The original book menu opens. Choose <strong>New Game</strong> or <strong>Continue</strong>.</li></ol></div>
-      <p>Options such as fullscreen are listed in the <a href="https://github.com/michidk/maiko#command-line-options">README</a>. Prefer the terminal? Use the <a href="https://github.com/michidk/maiko/blob/main/docs/client-builder.md">Rust command-line tool</a>.</p></section>
-    <section id="macos-instructions" class="instructions" aria-labelledby="mac-next-title" hidden><h2 id="mac-next-title">Once your Mac ZIP is ready</h2><ol><li>Extract the ZIP into its own folder.</li><li>Open <code>maiko</code>, the launcher, and click <strong>Play Redguard</strong>. Select your owned Redguard installation if asked. The ZIP contains the runtime; you supply the game files.</li><li>If macOS blocks the download, open Terminal and remove quarantine from the extracted folder:<pre><code>xattr -dr com.apple.quarantine "$HOME/Downloads/maiko-macos"</code></pre>If the folder has a different name or location, type <code>xattr -dr com.apple.quarantine </code> (with a trailing space), drag the extracted folder from Finder into Terminal, then press Return. If Terminal is already inside the extracted folder, use <code>xattr -dr com.apple.quarantine .</code> instead. Open <code>maiko</code> again.</li></ol><p>Read the <a href="https://github.com/michidk/maiko/blob/main/platforms/macos/LAUNCH.md">Mac launch guide</a> for details.</p></section>
+      <p>Options such as fullscreen are listed in the <a href="https://github.com/opparco/maiko#command-line-options">README</a>. Prefer the terminal? Use the <a href="https://github.com/opparco/maiko/blob/main/docs/client-builder.md">Rust command-line tool</a>.</p></section>
+    <section id="macos-instructions" class="instructions" aria-labelledby="mac-next-title" hidden><h2 id="mac-next-title">Once your Mac ZIP is ready</h2><ol><li>Extract the ZIP into its own folder.</li><li>Open <code>maiko</code>, the launcher, and click <strong>Play Redguard</strong>. Select your owned Redguard installation if asked. The ZIP contains the runtime; you supply the game files.</li><li>If macOS blocks the download, open Terminal and remove quarantine from the extracted folder:<pre><code>xattr -dr com.apple.quarantine "$HOME/Downloads/maiko-macos"</code></pre>If the folder has a different name or location, type <code>xattr -dr com.apple.quarantine </code> (with a trailing space), drag the extracted folder from Finder into Terminal, then press Return. If Terminal is already inside the extracted folder, use <code>xattr -dr com.apple.quarantine .</code> instead. Open <code>maiko</code> again.</li></ol><p>Read the <a href="https://github.com/opparco/maiko/blob/main/platforms/macos/LAUNCH.md">Mac launch guide</a> for details.</p></section>
     <section id="native-storage" class="instructions storage" aria-labelledby="storage-title"><h2 id="storage-title">Saves and logs</h2>
-      <p>Like the GOG/DOSBox version, the game keeps its saves and settings in your game folder, so both share them. Every start writes a log. When the game crashes, the launcher saves a report in the <code>crash-reports</code> folder inside the log folder. If something goes wrong, attach that report, or the newest log, to an <a href="https://github.com/michidk/maiko/issues">issue</a>.</p>
+      <p>Like the GOG/DOSBox version, the game keeps its saves and settings in your game folder, so both share them. Every start writes a log. When the game crashes, the launcher saves a report in the <code>crash-reports</code> folder inside the log folder. If something goes wrong, attach that report, or the newest log, to an <a href="https://github.com/opparco/maiko/issues">issue</a>.</p>
       <table><thead><tr><th scope="col">System</th><th scope="col">Logs</th></tr></thead><tbody>
         <tr><th scope="row">Windows</th><td><code>%LOCALAPPDATA%\Maiko\logs</code></td></tr>
         <tr><th scope="row">Linux</th><td><code>~/.local/state/maiko/logs</code></td></tr>
