@@ -200,7 +200,7 @@ pub fn prepare(bytes: &[u8], options: Options) -> Result<Files> {
             let name = path.split('/').next_back().ok_or("Invalid embedded path")?;
             match name {
                 "global_aliases.sci" => append(&mut files, name, utf8(data)?),
-                _ => return Err(format!("Unexpected japanese metadata {name}").into()),
+                _ => return Err(format!("Unexpected japanese metadata {name}")),
             }
         }
     }
