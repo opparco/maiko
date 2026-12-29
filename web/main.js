@@ -76,7 +76,7 @@ function controls() {
     ? chosen
       ? `Found ${chosen.webkitRelativePath || chosen.name}. Maiko will build from this executable and read the game data from your selected folder. For music and movies, include game.gog and game.ins in your selection too. You can choose another folder below.`
       : 'Choose your GOG installation folder, including Redguard and the game.gog and game.ins files for music and movies. You can also choose a Redguard folder containing RGFX.EXE and the game data. Nothing is uploaded.'
-    : 'It is in your Redguard installation folder. Maiko accepts the GOG and CD builds of this file and build 5.0 from the 1998 demo.';
+    : 'It is in your Redguard installation folder. Maiko accepts the GOG and CD builds of this file and build 5.0 from the 1998 demo. For Japanese, drop the RGFX_JP.EXE created by Redguard-JP-Patch v1.0 (GOG) instead, and keep the patch’s data files in your game folder. 日本語版は、Redguard-JP-Patch v1.0（GOG版）が生成した RGFX_JP.EXE をここへ入れてください。';
   document.querySelector('#build-title').textContent = 'Build';
   document.querySelector('#result-title').textContent = web ? 'Play' : 'Download';
   const ready = !busy && (web ? compiledGame !== null : downloadUrl !== null);
