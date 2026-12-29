@@ -173,8 +173,11 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
         // Guest data addresses resolve relative to final_version (loc_1A1DF3)
         // in the emitted data segment; the offsets are the guest-address
         // differences. The path template is rebuilt in writable BSS scratch
-        // past the cave's font-page cache, since its original home is in the
-        // read-only code segment.
+        // since its original home is in the read-only code segment. Cache
+        // slots span guest 0x230200..0x234200 (variant * 512 + page index,
+        // up to 4096 slots), so the buffer sits past them at 0x234a10;
+        // inside that range the template stores would overwrite cached
+        // font pointers with ASCII.
         for (before, after, count) in [
             ("mov ebx, 0x906a4", "mov ebx, final_version+0x5e8b1", 1),
             ("mov edx, 0x90a58", "mov edx, final_version+0x5ec65", 1),
@@ -183,7 +186,7 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
             ("mov edi, 0xdaa68", "mov edi, final_version+0xa6c75", 1),
             (
                 "mov edi, 0x13dfda",
-                "mov edi, final_version+0x91c1d\nmov dword [edi], 0x5c504a5f\nmov dword [edi+4], 0x3030414a\nmov dword [edi+8], 0x544e462e\nmov dword [edi+12], 0",
+                "mov edi, final_version+0x92c1d\nmov dword [edi], 0x5c504a5f\nmov dword [edi+4], 0x3030414a\nmov dword [edi+8], 0x544e462e\nmov dword [edi+12], 0",
                 1,
             ),
             (
