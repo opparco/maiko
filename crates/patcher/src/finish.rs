@@ -180,6 +180,7 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
         // font pointers with ASCII.
         for (before, after, count) in [
             ("mov ebx, 0x906a4", "mov ebx, final_version+0x5e8b1", 1),
+            ("mov esi, 0x232a00", "mov esi, final_version+0x90c0d", 1),
             ("mov edx, 0x90a58", "mov edx, final_version+0x5ec65", 1),
             ("mov edi, 0x90a58", "mov edi, final_version+0x5ec65", 1),
             ("mov edx, 0xdaa68", "mov edx, final_version+0xa6c75", 2),

@@ -314,3 +314,12 @@ loc_135999,3,ud2 ; unsupported lar
 loc_144CA7,3,ud2 ; unsupported lsl
 # sha256: 17204d99c7f0f84dccfc4b09f720a13bacc4af033aa234d7a39210584f35662a
 loc_13BD6B,4,ud2 ; unsupported sidt
+
+# == Linked-list unlink: null head after removal
+# Original: after unlinking a node, loads the list head from [owner+0x52] and clears the head's back pointer at [head+4] without checking for null.
+# Replacement: skips the clear when the head is null, otherwise the original store.
+# Effect: removing the last node of the list no longer writes to address 4.
+# Why: the original crashes when the removed node was the only one left; observed when leaving a rope at its end and when hit by a goblin, in both the English and Japanese builds.
+# Evidence: crash logs 2026-12-29 (host_pc in loc_56BA2, write address 4, eax=0).
+# sha256: 70bd6ad5f0ecd5399686b213236244e99ad54e8fd21a4cc29ac4487a69888981
+loc_56BBB,10,mov eax,[eax+0x52]|test eax,eax|jz loc_56BC5|mov dword [eax+4],0

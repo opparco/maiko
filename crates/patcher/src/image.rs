@@ -236,6 +236,18 @@ impl Image {
                         &[0x8d, 0xbd, 0xbe, 0x01, 0x00, 0x00][..],
                         &[0xbf, 0xda, 0xdf, 0x13, 0x00, 0x90][..],
                     ),
+                    // The cave derives its font-page cache base from the
+                    // font variable's guest address (0x906a4 + 0x1a235c =
+                    // 0x232a00). In the translated image the variable and
+                    // the cache live in different data segments, so that
+                    // arithmetic lands 0x150000 too high, inside unrelated
+                    // game data. Load the cache address as an immediate
+                    // instead; finish.rs resolves it to the host address.
+                    (
+                        0x182ae3,
+                        &[0x8d, 0xb3, 0x5c, 0x23, 0x1a, 0x00][..],
+                        &[0xbe, 0x00, 0x2a, 0x23, 0x00, 0x90][..],
+                    ),
                 ] {
                     if range(&raw, offset, original.len())? != original {
                         return Err("Japanese image normalization bytes changed".into());
