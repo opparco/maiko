@@ -8,6 +8,7 @@ fn main() {
         ("metadata/native", "native-metadata"),
         ("metadata/llasm", "llasm-metadata"),
         ("metadata/build5", "build5-metadata"),
+        ("metadata/japanese", "japanese-metadata"),
         ("crates/runtime", "runtime"),
     ] {
         let mut entries: Vec<_> = fs::read_dir(root.join(folder))

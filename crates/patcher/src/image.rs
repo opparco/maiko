@@ -7,6 +7,9 @@ const REFERENCE: &str = "844a316b5f71e3c7fadf4b012ab63c5c13aa3606a4f1504f852ac16
 pub const ALTERNATE: &str = "06d7a399cf01eec6bca3be39aaab1a39c42dc88116b6b74ae6f5f0547f7cdaf3";
 /// RGFX.EXE version 1.0, build 5.0, from the 1998 demo. Its code and data sit at other addresses.
 pub const BUILD5: &str = "900cbfe2d586a7d80796763b1449ba050f8517b7fc7cc4742710c11e46455a31";
+/// The reference image with ToNE0555's Redguard-JP-Patch v1.0 applied (RGFX_JP.EXE).
+/// Same layout; a font-page loader sits in the slack after the code object.
+pub const JAPANESE: &str = "e01d97e5961efe8a99acccd206dbec85539ee25ba60b25986210ca5a1d6f78a6";
 pub const MAX_IMAGE: usize = 32 * 1024 * 1024;
 
 /// The recognized layout. Maiko's metadata names reference-image (build 1.0) addresses;
@@ -88,6 +91,7 @@ pub struct Image {
     pub raw: Vec<u8>,
     pub objects: Vec<Object>,
     pub build: Build,
+    pub japanese: bool,
     addresses: BTreeMap<u32, u32>,
     sites: BTreeMap<(u32, usize), String>,
     table: usize,
@@ -153,6 +157,93 @@ impl Image {
                 image.build = Build::Build5;
                 image.addresses = build5_addresses()?;
                 image.sites = build5_sites()?;
+                return Ok(image);
+            }
+            JAPANESE => {
+                // The patch's font-page loader lives in the page slack right after
+                // the code object, past its virtual size. Extend the object to the
+                // page boundary so the translator includes those bytes; the pages
+                // are already present in the file.
+                let header = u32_at(&raw, 0x3c)? as usize;
+                let table = header
+                    .checked_add(u32_at(&raw, header + 64)? as usize)
+                    .ok_or("Object table overflow")?;
+                let entry = table + 24;
+                if u32_at(&raw, entry)? != 0x11de1c || u32_at(&raw, entry + 4)? != 0x20000 {
+                    return Err("Japanese image code object changed".into());
+                }
+                raw[entry..entry + 4].copy_from_slice(&0x11e000u32.to_le_bytes());
+                // Restate the cave's DOS assumptions as equivalent bytes the
+                // translator understands. Each site is checked against the
+                // Japanese image before it is rewritten.
+                // - AAM 4 page-index arithmetic -> MOVZX/AND/SHL, same value.
+                // - Call/pop position-independent base -> the guest address.
+                // - EBP-relative reads of instruction operands (the addresses
+                //   0x906A4, 0x90A58, 0xDAA68) -> those addresses as immediates,
+                //   which the translator rewrites to host data addresses.
+                for (offset, original, replacement) in [
+                    (
+                        0x182a56,
+                        &[0xd4, 0x04, 0x0f, 0xb6, 0xc4, 0xc1, 0xe0, 0x06][..],
+                        &[0x0f, 0xb6, 0xc0, 0x24, 0xfc, 0xc1, 0xe0, 0x04][..],
+                    ),
+                    (
+                        0x182ad1,
+                        &[0xe8, 0, 0, 0, 0, 0x5d, 0x81, 0xed, 0xba, 0, 0, 0][..],
+                        &[
+                            0xbd, 0x1c, 0xde, 0x13, 0, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+                        ][..],
+                    ),
+                    (
+                        0x182add,
+                        &[0x8b, 0x9d, 0x3c, 0x23, 0xf8, 0xff][..],
+                        &[0xbb, 0xa4, 0x06, 0x09, 0x00, 0x90][..],
+                    ),
+                    (
+                        0x182b4a,
+                        &[0x8b, 0x95, 0x3d, 0x37, 0xee, 0xff][..],
+                        &[0xba, 0x58, 0x0a, 0x09, 0x00, 0x90][..],
+                    ),
+                    (
+                        0x182b59,
+                        &[0x8b, 0x95, 0x8c, 0x95, 0xfa, 0xff][..],
+                        &[0xba, 0x68, 0xaa, 0x0d, 0x00, 0x90][..],
+                    ),
+                    (
+                        0x182b6e,
+                        &[0x8b, 0xbd, 0x8c, 0x95, 0xfa, 0xff][..],
+                        &[0xbf, 0x68, 0xaa, 0x0d, 0x00, 0x90][..],
+                    ),
+                    (
+                        0x182b77,
+                        &[0x8b, 0xbd, 0x3d, 0x37, 0xee, 0xff][..],
+                        &[0xbf, 0x58, 0x0a, 0x09, 0x00, 0x90][..],
+                    ),
+                    (
+                        0x182aa1,
+                        &[0x8b, 0x95, 0x8c, 0x95, 0xfa, 0xff][..],
+                        &[0xba, 0x68, 0xaa, 0x0d, 0x00, 0x90][..],
+                    ),
+                    // The cave's own font-page table and path string, addressed
+                    // absolutely instead of through the recovered base.
+                    (
+                        0x182af3,
+                        &[0x3b, 0x94, 0xbd, 0xcb, 0x01, 0x00, 0x00][..],
+                        &[0x3b, 0x14, 0xbd, 0xe7, 0xdf, 0x13, 0x00][..],
+                    ),
+                    (
+                        0x182b28,
+                        &[0x8d, 0xbd, 0xbe, 0x01, 0x00, 0x00][..],
+                        &[0xbf, 0xda, 0xdf, 0x13, 0x00, 0x90][..],
+                    ),
+                ] {
+                    if range(&raw, offset, original.len())? != original {
+                        return Err("Japanese image normalization bytes changed".into());
+                    }
+                    raw[offset..offset + replacement.len()].copy_from_slice(replacement);
+                }
+                let mut image = Self::parse(raw, source_hash)?;
+                image.japanese = true;
                 return Ok(image);
             }
             _ => return Err(format!("Unsupported RGFX.EXE SHA-256: {source_hash}")),
@@ -313,6 +404,7 @@ impl Image {
             raw,
             objects,
             build: Build::Reference,
+            japanese: false,
             addresses: BTreeMap::new(),
             sites: BTreeMap::new(),
             table,

@@ -185,6 +185,25 @@ pub fn prepare(bytes: &[u8], options: Options) -> Result<Files> {
             }
         }
     }
+    if image.japanese {
+        // The cave's font-page table is data inside the code object; name it
+        // and keep the translator from interpreting it as code.
+        append(
+            &mut files,
+            "fixup_do_not_interpret_as_code.sci",
+            "loc_13DFE7\n",
+        );
+        for (path, data) in SOURCES
+            .iter()
+            .filter(|(path, _)| path.starts_with("japanese-metadata/"))
+        {
+            let name = path.split('/').next_back().ok_or("Invalid embedded path")?;
+            match name {
+                "global_aliases.sci" => append(&mut files, name, utf8(data)?),
+                _ => return Err(format!("Unexpected japanese metadata {name}").into()),
+            }
+        }
+    }
     // This range contains lookup data. SR's exact-target no-code list must
     // include each address, matching the existing pipeline's exclusion.
     for address in 0x160000..0x163000 {
