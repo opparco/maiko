@@ -1,7 +1,10 @@
 name: Release
 on:
   push:
-    tags: ['v*']
+    # Stable tags only: the fork's -jp.N releases are published by hand with
+    # upstream kits, so they must not start this pipeline (its version check
+    # rejects suffixed tags anyway).
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       dry_run:
