@@ -358,4 +358,4 @@ loc_A06B4,11,mov eax,[eax+0x129]|test eax,eax|jz jp_troll_slot_next|cmp dword [e
 # sha256: 040df060e6596cf94958da9d9db4c721e33a00272c6be856f66ec112d8da63ec
 loc_E6CA5,18,cmp esi,0xd48|jae loc_E6ECA|mov eax,[final_version+0x1284d1]|cmp eax,esi|jne jp_tex_alloc_next|lea ebx,[eax+1]|mov [final_version+0x1284d1],ebx
 # sha256: cc4e2041ce1373fb797eb9d75e03d4fb37607ec2ae1eaf68df23d8393273de45
-loc_E813E,14,mov edx,[final_version+0x1284d1]|inc ebx|add eax,0x7c|cmp ebx,0xd48|jae loc_E814C|cmp edx,ebx|jl jp_tex_scan_next
+loc_E813E,14,mov edx,[final_version+0x1284d1]|inc ebx|add eax,0x7c|cmp ebx,0xd48|jae loc_E814C|cmp ebx,edx|jl jp_tex_scan_next
