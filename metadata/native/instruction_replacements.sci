@@ -323,3 +323,11 @@ loc_13BD6B,4,ud2 ; unsupported sidt
 # Evidence: crash logs 2026-12-29 (host_pc in loc_56BA2, write address 4, eax=0).
 # sha256: 70bd6ad5f0ecd5399686b213236244e99ad54e8fd21a4cc29ac4487a69888981
 loc_56BBB,10,mov eax,[eax+0x52]|test eax,eax|jz loc_56BC5|mov dword [eax+4],0
+
+# Original: loads a slot pointer from [eax+0x129] and compares [ptr] with 1 without checking for null.
+# Replacement: skips the comparison when the pointer is null, otherwise the original compare.
+# Effect: an empty slot no longer reads address 0.
+# Why: the original crashes when the slot is empty; observed while slashing a troll in the Goblin Caverns.
+# Evidence: crash log 2026-12-30 (host_pc in loc_A06A3, read address 0, eax=0).
+# sha256: 7c2b433064fdd2c4540053b288993e2ea03e1379c7859b771e7d38d3b24cc083
+loc_A06B4,11,mov eax,[eax+0x129]|test eax,eax|jz jp_troll_slot_next|cmp dword [eax],1|jne jp_troll_slot_next
