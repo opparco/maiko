@@ -9,15 +9,15 @@ const page = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 
 test('the real page pins its release link without losing the build-tools guidance', async () => {
   const html = await pinReleaseLink(page, 'v1.1.6');
-  expect(html).toContain('href="https://github.com/opparco/maiko/releases/tag/v1.1.6"');
-  expect(html).toContain('Release build tools (v1.1.6)</a>');
+  expect(html).toContain('href="https://github.com/opparco/maiko/releases/tag/v1.1.6-jp.1"');
+  expect(html).toContain('Release build tools (v1.1.6-jp.1)</a>');
   expect(html).not.toContain('releases/latest');
   expect(html).toContain('runtime kits on GitHub are only partial build inputs');
 });
 
 test('release pinning does not depend on the link label or alter other links', async () => {
   const html = await pinReleaseLink(page.replace('Release build tools', 'Download build tools'), 'v2.0.0');
-  expect(html).toContain('Download build tools (v2.0.0)</a>');
+  expect(html).toContain('Download build tools (v2.0.0-jp.1)</a>');
   expect(html).toContain('href="https://github.com/opparco/maiko">GitHub</a>');
 });
 

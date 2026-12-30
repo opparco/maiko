@@ -4,8 +4,8 @@ export async function pinReleaseLink(html, release) {
     .on('a.release[href="https://github.com/opparco/maiko/releases/latest"]', {
       element(element) {
         links += 1;
-        element.setAttribute('href', `https://github.com/opparco/maiko/releases/tag/${release}`);
-        element.append(` (${release})`);
+        element.setAttribute('href', `https://github.com/opparco/maiko/releases/tag/${release}-jp.1`);
+        element.append(` (${release}-jp.1)`);
       },
     })
     .transform(new Response(html)).text();
