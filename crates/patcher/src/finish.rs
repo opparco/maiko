@@ -204,6 +204,68 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
             }
             main = main.replace(before, after);
         }
+        // Original: the cave caches every loaded font page (5 glyph
+        // textures each, use mask 0) and only flushes them when a normal
+        // font loads, which area transitions and dialogue do not trigger.
+        // Replacement: at the BSI loader entry (loc_E65E4, before the
+        // free-run search), flush the cached pages through the cave
+        // wrapper loc_13DF8A once at least 80 pages have loaded since the
+        // last flush and the texture count (final_version+0x1284d1) is at
+        // least 2500. A page-load counter at the cave's load site
+        // suppresses repeats, so the per-file BSI calls do not flush
+        // repeatedly. The current font is restored to the saved base font
+        // first when it points at a JP page font, so it never dangles
+        // into freed memory. Counters live in BSS scratch past the
+        // font-page cache slots and the path buffer (guest 0x234a40
+        // onward, final_version+0x92c4d): +0x00 page loads, +0x04 page
+        // count at last flush, +0x08 reentrancy flag. Native pushes
+        // total 96 bytes, keeping rsp 16-byte aligned at host-service
+        // jumps inside the flush.
+        // Effect: glyph pages stop accumulating against the fixed
+        // 3400-entry texture table; they reload on demand after a flush.
+        // Why: measured play reached 3390 entries and failed BSI loads
+        // (fxtex.c "Unable to open system file") without a flush, and
+        // stayed at or below 3167 over 1086 page loads with this flush.
+        // The call must go through the wrapper, not the flush body
+        // loc_13DFB0 directly: the body computes the slot-table start
+        // as esi-0x2800, and esi is only set by loc_13DED1, which the
+        // wrapper calls after saving the guest registers.
+        // Evidence: instrumented trial builds (DBG counters, since
+        // removed) and the generated-assembly inventory checks below.
+        for (before, after) in [
+            (
+                "jnz loc_13DF82\n".to_owned(),
+                "jnz loc_13DF82\ninc dword [final_version+0x92c4d]\n".to_owned(),
+            ),
+            (
+                "loc_E65E4:\n".to_owned(),
+                "loc_E65E4:\npushfq\npush rax\npush rbx\npush rcx\npush rdx\n\
+                 push rsi\npush rdi\npush rbp\npush r8\npush r9\npush r10\nsub rsp, 0x8\n\
+                 cmp dword [final_version+0x92c55], 0x0\njne jp_area_flush_done\n\
+                 mov eax, [final_version+0x92c4d]\nsub eax, [final_version+0x92c51]\n\
+                 cmp eax, 80\njb jp_area_flush_done\n\
+                 cmp dword [final_version+0x1284d1], 2500\njb jp_area_flush_done\n\
+                 mov dword [final_version+0x92c55], 0x1\n\
+                 mov eax, [final_version+0x92c4d]\nmov [final_version+0x92c51], eax\n\
+                 mov eax, [final_version+0x5e8b1]\ntest eax, eax\nje jp_area_flush_call\n\
+                 cmp dword [eax+0x14], 0x4750504a\njne jp_area_flush_call\n\
+                 mov eax, [final_version+0x90c0d]\nmov [final_version+0x5e8b1], eax\n\
+                 jp_area_flush_call:\nsub r11d, 0x4\nmov dword [r11d], jp_area_flush_ret\n\
+                 jmp loc_13DF8A\njp_area_flush_ret:\nmov dword [final_version+0x92c55], 0x0\n\
+                 jp_area_flush_done:\nadd rsp, 0x8\n\
+                 pop r10\npop r9\npop r8\npop rbp\npop rdi\npop rsi\npop rdx\n\
+                 pop rcx\npop rbx\npop rax\npopfq\n"
+                    .to_owned(),
+            ),
+        ] {
+            if main.matches(&before).count() != 1 {
+                return Err(format!(
+                    "Japanese flush inventory changed: {before:?} x{}",
+                    main.matches(&before).count()
+                ));
+            }
+            main = main.replacen(&before, &after, 1);
+        }
     }
     let raw_data = regex(r"(?m)^(?:db|dw|dd) ")?;
     for address in [0xd933c, 0xd93cc, 0xd945c, 0xd94ec, 0xd9578, 0xd9604] {
