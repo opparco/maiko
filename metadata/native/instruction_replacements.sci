@@ -331,3 +331,31 @@ loc_56BBB,10,mov eax,[eax+0x52]|test eax,eax|jz loc_56BC5|mov dword [eax+4],0
 # Evidence: crash log 2026-12-30 (host_pc in loc_A06A3, read address 0, eax=0).
 # sha256: 7c2b433064fdd2c4540053b288993e2ea03e1379c7859b771e7d38d3b24cc083
 loc_A06B4,11,mov eax,[eax+0x129]|test eax,eax|jz jp_troll_slot_next|cmp dword [eax],1|jne jp_troll_slot_next
+
+# == Texture table capacity: small-texture allocator and eviction scan
+# Original: the small-texture allocator at loc_E6C52 searches the 0x7c-byte
+# entry table at 0x15a2c8 for a free slot (index in ESI), then at loc_E6CA5
+# raises the high-water count at 0x15a2c4 when ESI reaches it, with no
+# capacity check. The table holds 0xd48 (3400) entries; the other allocator
+# enforces that limit at loc_E6820. Entry 3400 overlaps the globals right
+# after the table (0x1c11a8..), so its bucket field at +0xc is the live
+# texture-size total at 0x1c11b4. The eviction scan at loc_E813E then walks
+# to the raised count and, for that entry, uses the total as a bucket index
+# into an 18-entry stack array at loc_E831E, writing far past the stack.
+# Replacement: the allocator returns its existing -1 failure (loc_E6ECA)
+# when the free index reaches 0xd48, otherwise the original count update;
+# the eviction scan also stops at 0xd48 entries. The count is addressed as
+# final_version+0x1284d1, its host data-segment offset (cf. finish.rs).
+# Effect: a full texture table fails one small allocation instead of
+# overwriting the globals after the table and faulting in the eviction scan.
+# Why: Japanese font glyph textures fill the table in ordinary play; in DOS
+# the overflow corrupted adjacent data silently, while natively the
+# eviction scan's stack write faults.
+# Evidence: crash log 2026-12-30 (host_pc in loc_E831E, ebx=0xd48,
+# edx=0x8058, write at guest stack +0x8060, after OPEN jp.rtx and
+# _JP\JBEH.FNT); earlier Japanese-build crashes at the same instruction
+# with ebx=0xd48.
+# sha256: 040df060e6596cf94958da9d9db4c721e33a00272c6be856f66ec112d8da63ec
+loc_E6CA5,18,cmp esi,0xd48|jae loc_E6ECA|mov eax,[final_version+0x1284d1]|cmp eax,esi|jne jp_tex_alloc_next|lea ebx,[eax+1]|mov [final_version+0x1284d1],ebx
+# sha256: cc4e2041ce1373fb797eb9d75e03d4fb37607ec2ae1eaf68df23d8393273de45
+loc_E813E,14,mov edx,[final_version+0x1284d1]|inc ebx|add eax,0x7c|cmp ebx,0xd48|jae loc_E814C|cmp edx,ebx|jl jp_tex_scan_next
