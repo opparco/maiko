@@ -223,15 +223,14 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
         // jumps inside the flush.
         // Effect: glyph pages stop accumulating against the fixed
         // 3400-entry texture table; they reload on demand after a flush.
-        // Why: measured play reached 3390 entries and failed BSI loads
-        // (fxtex.c "Unable to open system file") without a flush, and
-        // stayed at or below 3167 over 1086 page loads with this flush.
-        // The call must go through the wrapper, not the flush body
-        // loc_13DFB0 directly: the body computes the slot-table start
-        // as esi-0x2800, and esi is only set by loc_13DED1, which the
+        // The thresholds keep the flush rare enough that dialogue does
+        // not reload pages constantly, while still freeing glyph
+        // entries before area textures fill the table. The call must
+        // go through the wrapper, not the flush body loc_13DFB0
+        // directly: the body computes the slot-table start as
+        // esi-0x2800, and esi is only set by loc_13DED1, which the
         // wrapper calls after saving the guest registers.
-        // Evidence: instrumented trial builds (DBG counters, since
-        // removed) and the generated-assembly inventory checks below.
+        // Background and measurements: docs/japanese-font-flush.md.
         for (before, after) in [
             (
                 "jnz loc_13DF82\n".to_owned(),
