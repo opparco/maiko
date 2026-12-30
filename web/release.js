@@ -1,10 +1,10 @@
 export async function pinReleaseLink(html, release) {
   let links = 0;
   const pinned = await new HTMLRewriter()
-    .on('a.release[href="https://github.com/michidk/maiko/releases/latest"]', {
+    .on('a.release[href="https://github.com/opparco/maiko/releases/latest"]', {
       element(element) {
         links += 1;
-        element.setAttribute('href', `https://github.com/michidk/maiko/releases/tag/${release}`);
+        element.setAttribute('href', `https://github.com/opparco/maiko/releases/tag/${release}`);
         element.append(` (${release})`);
       },
     })
