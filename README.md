@@ -112,7 +112,7 @@ If the screen stays black, choose another **Renderer** in the launcher's Game Op
 
 ## For developers
 
-[docs/building.md](docs/building.md) (source checks), [docs/architecture.md](docs/architecture.md) (runtime structure) and [AGENTS.md](AGENTS.md) (workflow and rules for contributors and coding agents).
+[docs/building.md](docs/building.md) (source checks), [docs/architecture.md](docs/architecture.md) (runtime structure), [docs/japanese-patch.md](docs/japanese-patch.md) (Japanese patch support in this fork) and [AGENTS.md](AGENTS.md) (workflow and rules for contributors and coding agents).
 
 ## Name
 

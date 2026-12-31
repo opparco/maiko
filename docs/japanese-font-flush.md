@@ -4,7 +4,9 @@ The Japanese version of Redguard renders dialogue through an added code cave.
 Text uses a custom two-byte encoding. For each character, the cave resolves a
 font page and glyph number, loads the page file (`_JP\J*.FNT`) through the
 original font loader on a cache miss, and swaps the current font pointer so
-the original drawing code renders the glyph.
+the original drawing code renders the glyph. The patch's encoding, page
+format and Maiko's handling of the patched executable are described in
+[Japanese patch support](japanese-patch.md).
 
 ## Why pages accumulate
 
