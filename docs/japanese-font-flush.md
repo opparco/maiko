@@ -88,11 +88,20 @@ a texture count of 2500, and opening the menu stacks the menu textures
 top of it, reaching 3398-3400 of the 3400-entry capacity: the failing
 allocation was a Japanese menu page load itself, before any feather use,
 and the screen was already broken when the menu opened. The font loader
-entry therefore also flushes at a high-water tier, at least 3300 entries
-and 8 pages since the last flush, so menu pages roll through the cache
-instead of accumulating past the capacity. With that tier the same route
-opens the menu and exits normally, at the cost of more page reloads while
-the count stays high.
+entry therefore also flushes at a high-water tier, so menu pages roll
+through the cache instead of accumulating past the capacity. The first
+tier, at least 3300 entries and 8 pages since the last flush, still left
+one route exposed: skipping the bookstore on the way to a feather fast
+travel meant fewer dialogue pages, the menu after arrival loaded only
+6 new pages, the tier never fired, and the game stopped with the same
+`fxtex.c` error. Tightening the tier to 3200 entries and 1 page overshot
+the other way. The count is a high-water mark that never drops, so once
+3200 was reached the flush fired on nearly every page load: one run
+reloaded pages 52,115 times and glyphs repeated on screen
+(「カナーの羽」 shown as 「カナーの羽羽」). The settled tier is
+3350 entries and 4 pages. On the bookstore-free fast-travel route it
+kept page reloads at 332 (79 unique pages) with a normal exit, where
+the 3300/8 tier had stopped at 285 reloads.
 
 This trigger is specific to the Japanese image. The separate texture-table
 capacity guards in the small allocator and the residency scan apply to the

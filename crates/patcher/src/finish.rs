@@ -217,14 +217,6 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
         // constantly; the BSI entry requires only one, because an area
         // load (fast travel in particular) adds textures far faster
         // than dialogue adds pages, and gating it on 80 pages left a
-        // Opening the inventory menu on the island stacks the menu
-        // textures, four normal fonts and 37 Japanese menu pages on
-        // the resident island set and fills the table during the menu
-        // page loads themselves (measured count 3398-3400 of 3400),
-        // so the font entry also flushes at a high-water tier: at
-        // least 3300 entries and 8 pages since the last flush. The
-        // menu pages then roll through the cache instead of
-        // accumulating past the capacity.
         // burst unflushed when a flush had fired shortly before: the
         // table filled and the game stopped with fxtex.c "Unable to
         // open system file". The BSI entry alone does not cover bursts
@@ -233,9 +225,22 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
         // which is what the font entry covers. A page-load counter at
         // the cave's load site suppresses repeats, so the per-file BSI
         // calls do not flush repeatedly unless a page loads in between.
-        // The current font
-        // is restored to the saved base font
-        // first when it points at a JP page font, so it never dangles
+        // Opening the inventory menu on the island stacks the menu
+        // textures, four normal fonts and 37 Japanese menu pages on
+        // the resident island set and fills the table during the menu
+        // page loads themselves (measured count 3398-3400 of 3400),
+        // so the font entry also flushes at a high-water tier: at
+        // least 3350 entries and 4 pages since the last flush. The
+        // menu pages then roll through the cache instead of
+        // accumulating past the capacity. The tier must not be much
+        // tighter: the count is a high-water mark that never drops,
+        // so a 3200-entry, 1-page tier fired on nearly every page
+        // load once reached (52,115 page reloads in one run, with
+        // glyphs repeating on screen), while 3350 entries and
+        // 4 pages kept the same fast-travel route at 332 reloads
+        // and a normal exit. The current font is restored to the
+        // saved base font first when it points at a JP page font,
+        // so it never dangles
         // into freed memory. Counters live in BSS scratch past the
         // font-page cache slots and the path buffer (guest 0x234a40
         // onward, final_version+0x92c4d): +0x00 page loads, +0x04 page
@@ -283,7 +288,7 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
             ),
             (
                 "loc_2822A:\n".to_owned(),
-                flush_check("loc_2822A", "jp_font_flush_hi", 8, 3300)
+                flush_check("loc_2822A", "jp_font_flush_hi", 4, 3350)
                     + &flush_check("jp_font_flush_entry", "jp_font_flush", 80, 2500),
             ),
         ] {
