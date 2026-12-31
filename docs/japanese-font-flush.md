@@ -8,6 +8,12 @@ the original drawing code renders the glyph. The patch's encoding, page
 format and Maiko's handling of the patched executable are described in
 [Japanese patch support](japanese-patch.md).
 
+The starting point is that the texture pool has no slack for Japanese
+glyphs. Running the Japanese version under Maiko therefore requires actively
+managing the fixed-size table: glyph pages compete with area and menu
+textures for the same entries, so flushing cached pages and reloading them
+on demand is required housekeeping, not an optimization.
+
 ## Why pages accumulate
 
 Each loaded page allocates one texture-table entry per glyph, five entries per
