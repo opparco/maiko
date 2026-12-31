@@ -87,9 +87,10 @@ page file is still an ordinary chunked `.FNT` container (`FNHD`, `BPAL`,
 - `character_count` is 5: one disabled record followed by four enabled
   16x16 glyph records.
 
-The disabled first record matters for capacity accounting. Loading a
-page allocates five texture-table entries, not four, even though only
-four Japanese glyphs are drawn from it.
+The disabled first record matters for capacity accounting. A page
+carries four drawable Japanese glyphs, in slots 1-4, but loading it
+allocates five texture-table entries: the original loader walks all
+five records in `character_count`, including the disabled slot 0.
 
 ## Runtime hooks in the patched executable
 
