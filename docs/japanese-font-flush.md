@@ -48,12 +48,45 @@ from a register that only the wrapper's setup path initializes.
 ## The added trigger
 
 At the BSI loader entry, before the free-run search, the patch flushes cached
-font pages when at least 80 pages have loaded since the last flush and the
-texture count is at least 2500. A page-load counter suppresses repeats, so
-the many per-file BSI calls in one area load do not flush repeatedly. Before
-flushing, the current font pointer is restored to the saved base font when it
-points at a Japanese page font, so it never dangles into freed memory. Pages
-reload on demand the next time dialogue needs them.
+font pages when the texture count is at least 2500 and at least one page has
+loaded since the last flush. A page-load counter suppresses repeats, so the
+many per-file BSI calls in one area load do not flush repeatedly unless a
+page loads in between. Before flushing, the current font pointer is restored
+to the saved base font when it points at a Japanese page font, so it never
+dangles into freed memory. Pages reload on demand the next time dialogue
+needs them.
+
+The BSI entry alone does not cover bursts that load pages without an area
+load in between. Scrolling back through the logbook after a long
+conversation filled the table that way and stopped the game with the same
+`fxtex.c` "Unable to open system file" error, so a conditional flush also
+runs at the original font loader entry, which the cave calls for each page
+load. That entry additionally requires at least 80 pages loaded since the
+last flush, so dialogue does not reload pages constantly; page bursts add
+five entries at a time, so the count cannot run away between checks the way
+an area load can. A logbook redraw after a flush reloads the pages it still
+needs.
+
+The BSI entry originally required 80 pages as well. That left a fast-travel
+area load unflushed when a flush had fired shortly before it: in the
+observed run the flush fired during a conversation (page loads after it were
+repeats of pages loaded minutes earlier), only 39 further pages loaded
+before the feather fast travel, and the destination load filled the table
+and stopped the game with the same `fxtex.c` error. Area loads add textures
+far faster than dialogue adds pages, so the BSI entry now requires only one page
+since the last flush.
+
+That still left the inventory menu. On the island the resident set sits at
+a texture count of 2500, and opening the menu stacks the menu textures
+(+94), four normal fonts (+208 each) and 37 Japanese menu pages (+185) on
+top of it, reaching 3398-3400 of the 3400-entry capacity: the failing
+allocation was a Japanese menu page load itself, before any feather use,
+and the screen was already broken when the menu opened. The font loader
+entry therefore also flushes at a high-water tier, at least 3300 entries
+and 8 pages since the last flush, so menu pages roll through the cache
+instead of accumulating past the capacity. With that tier the same route
+opens the menu and exits normally, at the cost of more page reloads while
+the count stays high.
 
 This trigger is specific to the Japanese image. The separate texture-table
 capacity guards in the small allocator and the residency scan apply to the

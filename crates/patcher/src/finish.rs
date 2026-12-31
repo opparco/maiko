@@ -208,12 +208,33 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
         // textures each, use mask 0) and only flushes them when a normal
         // font loads, which area transitions and dialogue do not trigger.
         // Replacement: at the BSI loader entry (loc_E65E4, before the
-        // free-run search), flush the cached pages through the cave
-        // wrapper loc_13DF8A once at least 80 pages have loaded since the
-        // last flush and the texture count (final_version+0x1284d1) is at
-        // least 2500. A page-load counter at the cave's load site
-        // suppresses repeats, so the per-file BSI calls do not flush
-        // repeatedly. The current font is restored to the saved base font
+        // free-run search) and at the original font loader entry
+        // (loc_2822A, which the cave calls for each page load), flush the
+        // cached pages through the cave wrapper loc_13DF8A when the
+        // texture count (final_version+0x1284d1) is at least 2500. The
+        // font entry additionally requires at least 80 pages loaded
+        // since the last flush, so dialogue does not reload pages
+        // constantly; the BSI entry requires only one, because an area
+        // load (fast travel in particular) adds textures far faster
+        // than dialogue adds pages, and gating it on 80 pages left a
+        // Opening the inventory menu on the island stacks the menu
+        // textures, four normal fonts and 37 Japanese menu pages on
+        // the resident island set and fills the table during the menu
+        // page loads themselves (measured count 3398-3400 of 3400),
+        // so the font entry also flushes at a high-water tier: at
+        // least 3300 entries and 8 pages since the last flush. The
+        // menu pages then roll through the cache instead of
+        // accumulating past the capacity.
+        // burst unflushed when a flush had fired shortly before: the
+        // table filled and the game stopped with fxtex.c "Unable to
+        // open system file". The BSI entry alone does not cover bursts
+        // that load pages without an area load in between, such as
+        // scrolling back through the logbook after a long conversation,
+        // which is what the font entry covers. A page-load counter at
+        // the cave's load site suppresses repeats, so the per-file BSI
+        // calls do not flush repeatedly unless a page loads in between.
+        // The current font
+        // is restored to the saved base font
         // first when it points at a JP page font, so it never dangles
         // into freed memory. Counters live in BSS scratch past the
         // font-page cache slots and the path buffer (guest 0x234a40
@@ -231,6 +252,26 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
         // esi-0x2800, and esi is only set by loc_13DED1, which the
         // wrapper calls after saving the guest registers.
         // Background and measurements: docs/japanese-font-flush.md.
+        let flush_check = |label: &str, prefix: &str, page_threshold: u32, count_threshold: u32| {
+            format!(
+                "{label}:\npushfq\npush rax\npush rbx\npush rcx\npush rdx\n\
+                 push rsi\npush rdi\npush rbp\npush r8\npush r9\npush r10\nsub rsp, 0x8\n\
+                 cmp dword [final_version+0x92c55], 0x0\njne {prefix}_done\n\
+                 mov eax, [final_version+0x92c4d]\nsub eax, [final_version+0x92c51]\n\
+                 cmp eax, {page_threshold}\njb {prefix}_done\n\
+                 cmp dword [final_version+0x1284d1], {count_threshold}\njb {prefix}_done\n\
+                 mov dword [final_version+0x92c55], 0x1\n\
+                 mov eax, [final_version+0x92c4d]\nmov [final_version+0x92c51], eax\n\
+                 mov eax, [final_version+0x5e8b1]\ntest eax, eax\nje {prefix}_call\n\
+                 cmp dword [eax+0x14], 0x4750504a\njne {prefix}_call\n\
+                 mov eax, [final_version+0x90c0d]\nmov [final_version+0x5e8b1], eax\n\
+                 {prefix}_call:\nsub r11d, 0x4\nmov dword [r11d], {prefix}_ret\n\
+                 jmp loc_13DF8A\n{prefix}_ret:\nmov dword [final_version+0x92c55], 0x0\n\
+                 {prefix}_done:\nadd rsp, 0x8\n\
+                 pop r10\npop r9\npop r8\npop rbp\npop rdi\npop rsi\npop rdx\n\
+                 pop rcx\npop rbx\npop rax\npopfq\n"
+            )
+        };
         for (before, after) in [
             (
                 "jnz loc_13DF82\n".to_owned(),
@@ -238,23 +279,12 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
             ),
             (
                 "loc_E65E4:\n".to_owned(),
-                "loc_E65E4:\npushfq\npush rax\npush rbx\npush rcx\npush rdx\n\
-                 push rsi\npush rdi\npush rbp\npush r8\npush r9\npush r10\nsub rsp, 0x8\n\
-                 cmp dword [final_version+0x92c55], 0x0\njne jp_area_flush_done\n\
-                 mov eax, [final_version+0x92c4d]\nsub eax, [final_version+0x92c51]\n\
-                 cmp eax, 80\njb jp_area_flush_done\n\
-                 cmp dword [final_version+0x1284d1], 2500\njb jp_area_flush_done\n\
-                 mov dword [final_version+0x92c55], 0x1\n\
-                 mov eax, [final_version+0x92c4d]\nmov [final_version+0x92c51], eax\n\
-                 mov eax, [final_version+0x5e8b1]\ntest eax, eax\nje jp_area_flush_call\n\
-                 cmp dword [eax+0x14], 0x4750504a\njne jp_area_flush_call\n\
-                 mov eax, [final_version+0x90c0d]\nmov [final_version+0x5e8b1], eax\n\
-                 jp_area_flush_call:\nsub r11d, 0x4\nmov dword [r11d], jp_area_flush_ret\n\
-                 jmp loc_13DF8A\njp_area_flush_ret:\nmov dword [final_version+0x92c55], 0x0\n\
-                 jp_area_flush_done:\nadd rsp, 0x8\n\
-                 pop r10\npop r9\npop r8\npop rbp\npop rdi\npop rsi\npop rdx\n\
-                 pop rcx\npop rbx\npop rax\npopfq\n"
-                    .to_owned(),
+                flush_check("loc_E65E4", "jp_area_flush", 1, 2500),
+            ),
+            (
+                "loc_2822A:\n".to_owned(),
+                flush_check("loc_2822A", "jp_font_flush_hi", 8, 3300)
+                    + &flush_check("jp_font_flush_entry", "jp_font_flush", 80, 2500),
             ),
         ] {
             if main.matches(&before).count() != 1 {
