@@ -96,6 +96,74 @@ pub fn parse_table(bytes: &[u8]) -> Result<Vec<Replacement<'_>>> {
     }
     Ok(entries)
 }
+/// Splits a shared table (metadata/shared) into the table one translator backend reads: an entry
+/// `loc_X,length` followed by `native: text` and `llasm: text` lines becomes `loc_X,length,text`.
+/// Comments pass through for parse_table. Every native replacement needs an LLasm one.
+pub fn backend_table(bytes: &[u8], backend: &str) -> Result<String> {
+    let mut output = String::new();
+    let (mut header, mut bodies) = (None, Vec::new());
+    let (mut native, mut llasm) = (
+        std::collections::BTreeSet::new(),
+        std::collections::BTreeSet::new(),
+    );
+    for line in utf8(bytes)?.lines().chain(std::iter::once("")) {
+        if let Some((name, text)) = line
+            .split_once(": ")
+            .filter(|(name, _)| matches!(*name, "native" | "llasm"))
+        {
+            let label: &str =
+                header.ok_or_else(|| format!("Replacement without an address: {line}"))?;
+            if bodies.contains(&name) {
+                return Err(format!("Two {name} replacements for {label}"));
+            }
+            bodies.push(name);
+            let address = label.split(',').next().unwrap_or_default();
+            if name == "native" {
+                &mut native
+            } else {
+                &mut llasm
+            }
+            .insert(address);
+            if name == backend {
+                output.push_str(&format!("{label},{text}\n"));
+            }
+            continue;
+        }
+        if let Some(label) = header.take()
+            && bodies.is_empty()
+        {
+            return Err(format!("{label} has no replacement"));
+        }
+        bodies.clear();
+        if line.starts_with("loc_") {
+            if line.matches(',').count() != 1 {
+                return Err(format!("Expected loc_ADDRESS,LENGTH: {line}"));
+            }
+            header = Some(line);
+        } else {
+            output.push_str(line);
+            output.push('\n');
+        }
+    }
+    // Drop the line the sentinel added.
+    output.pop();
+    if let Some(address) = native.difference(&llasm).next() {
+        return Err(format!("{address} has no LLasm replacement"));
+    }
+    Ok(output)
+}
+
+/// The backend view of a table in metadata/shared.
+pub(crate) fn shared_table(name: &str, backend: &str) -> Result<String> {
+    let path = format!("shared-metadata/{name}");
+    let bytes = SOURCES
+        .iter()
+        .find(|(source, _)| *source == path)
+        .ok_or_else(|| format!("Missing {path}"))?
+        .1;
+    backend_table(bytes, backend)
+}
+
 pub(crate) fn replacements(bytes: &[u8], image: &Image) -> Result<String> {
     let mut output = String::new();
     for Replacement {
@@ -161,16 +229,18 @@ pub fn prepare(bytes: &[u8], options: Options) -> Result<Files> {
     {
         let name = path.split('/').next_back().ok_or("Invalid embedded path")?;
         match name {
+            // Fork-only native replacements (the texture table capacity
+            // guard). They have no LLasm or build 5.0 form yet, so they
+            // apply only to the reference image; see the table's header.
             "instruction_replacements.sci" => {
-                append(&mut files, name, &replacements(data, &image)?)
-            }
-            "v5_fixes.sci" => {
-                if options.v5_fixes {
+                if image.build == Build::Reference {
+                    append(&mut files, name, &replacements(data, &image)?);
+                    // The guard's jump targets, named for the translator.
                     append(
                         &mut files,
-                        "instruction_replacements.sci",
-                        &replacements(data, &image)?,
-                    )
+                        "global_aliases.sci",
+                        "loc_E6CB7,jp_tex_alloc_next\nloc_E8131,jp_tex_scan_next\n",
+                    );
                 }
             }
             "global_aliases.sci" => append(&mut files, name, &image.aliases(utf8(data)?)?),
@@ -203,6 +273,20 @@ pub fn prepare(bytes: &[u8], options: Options) -> Result<Files> {
                 _ => return Err(format!("Unexpected japanese metadata {name}")),
             }
         }
+    }
+    let native = shared_table("instruction_replacements.sci", "native")?;
+    append(
+        &mut files,
+        "instruction_replacements.sci",
+        &replacements(native.as_bytes(), &image)?,
+    );
+    if options.v5_fixes {
+        let fixes = shared_table("v5_fixes.sci", "native")?;
+        append(
+            &mut files,
+            "instruction_replacements.sci",
+            &replacements(fixes.as_bytes(), &image)?,
+        );
     }
     // This range contains lookup data. SR's exact-target no-code list must
     // include each address, matching the existing pipeline's exclusion.

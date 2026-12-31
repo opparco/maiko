@@ -112,5 +112,3 @@ loc_1F29C4,loc_1F29C4
 loc_1F29E0,loc_1F29E0
 loc_1A3F5C,loc_1A3F5C
 loc_A069B,loc_A069B
-loc_E6CB7,jp_tex_alloc_next
-loc_E8131,jp_tex_scan_next

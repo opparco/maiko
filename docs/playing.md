@@ -4,7 +4,7 @@ The reference behind the [README](../README.md): every option, the controller la
 
 ## Launcher settings
 
-Start `launcher.exe` on Windows or `./maiko` on Linux and macOS. Open **Game Options** to configure fullscreen, window size, renderer, textures and skipping movies, then click **Play Redguard**.
+Start `maiko-launcher.exe` on Windows or `./maiko` on Linux and macOS. Open **Game Options** to configure fullscreen, window size, renderer, textures and skipping movies, then click **Play Redguard**.
 
 For direct game-executable usage, see [Advanced use](#advanced-use). The command-line options there do not apply to the launcher.
 
@@ -97,7 +97,7 @@ The 1998 demo ships a later build of `RGFX.EXE`: version 1.0, build 5.0, where t
 
 The demo's island lock, its `[RTX_PATCH]` table and its debug overlay are not included.
 
-If you have the build 5.0 `RGFX.EXE` itself, Maiko accepts it directly. It runs with the full game's data, where the island lock stays off, and the option is not offered because the fixes are already in it. Maiko translates it through `metadata/build5/addresses.sci`, which gives the build 5.0 address of every build 1.0 address its patches use. The [Redguard Preservation demo page](https://michidk.github.io/redguard-preservation/demo.html#executable) describes every change; each patch is documented in `metadata/native/v5_fixes.sci`.
+If you have the build 5.0 `RGFX.EXE` itself, Maiko accepts it directly. It runs with the full game's data, where the island lock stays off, and the option is not offered because the fixes are already in it. Maiko translates it through `metadata/build5/addresses.sci`, which gives the build 5.0 address of every build 1.0 address its patches use. The [Redguard Preservation demo page](https://michidk.github.io/redguard-preservation/demo.html#executable) describes every change; each patch is documented in `metadata/shared/v5_fixes.sci`.
 
 ## Advanced use
 
