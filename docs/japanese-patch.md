@@ -92,6 +92,14 @@ carries four drawable Japanese glyphs, in slots 1-4, but loading it
 allocates five texture-table entries: the original loader walks all
 five records in `character_count`, including the disabled slot 0.
 
+Slot 0 is an index-alignment dummy. Each page's `character_start` is
+one below the first lead byte in its group (128 for lead bytes
+0x81-0x84, 132 for 0x85-0x88, and so on), and the cave returns
+`lead - character_start` as the glyph index. Japanese glyphs therefore
+land in slots 1-4, keeping them out of slot 0, the original fonts'
+space slot. Slot 0 corresponds to a lead value the encoding never
+emits, so it is disabled and empty.
+
 ## Runtime hooks in the patched executable
 
 The patched executable contains a small code cave in the slack after the
@@ -157,6 +165,7 @@ texture-table capacity guards in the original allocator paths.
   heap-initialisation flush hooks?
 - Can texture owner keys collide between Japanese pages after the font
   name is truncated to six characters?
-- Is the disabled first record in each page required by the original
-  loader's indexing assumptions, or could a future patch save the fifth
-  texture entry per page?
+- Could a future patch reuse slot 0 for a fifth glyph per page, or
+  does the original text path's space handling make glyph index 0
+  unsafe for a drawable character? Saving the fifth texture entry per
+  page depends on that answer.
