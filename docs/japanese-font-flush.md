@@ -142,3 +142,76 @@ This trigger is specific to the Japanese image. The separate texture-table
 capacity guards in the small allocator and the residency scan apply to the
 original code generally. Build 5.0 and the macOS LLasm backend do not
 currently carry the flush trigger.
+
+## Instrumenting a trial build
+
+The measurements above came from trial builds with temporary counters and
+`DBG` log lines, added as an uncommitted patch on top of current `main` and
+removed after the run. Do not revive a long-lived debug branch for this: the
+flush code moves, and a stale instrumentation branch ends up carrying its own
+old flush implementation alongside the counters. The notes below are what a
+fresh instrumentation patch needs.
+
+Hooks are text replacements on the generated assembly in
+`crates/patcher/src/finish.rs`, because the cave sites exist only in the
+Japanese image and cannot go into the native replacement table without
+breaking its hash check on the reference image. Useful counting sites, all
+reference-image addresses:
+
+- `loc_E6CA5`: small-allocator calls.
+- `loc_E6820`: BSI calls; the allocation end is
+  `([r11d+0x438] >> 16) + edi`, so the maximum end can be tracked here.
+- `loc_E7EB0`: free calls.
+- `loc_13DFB0`: cave flush body entry.
+- The page-load site at `jnz loc_13DF82`, where the production page-load
+  counter already increments.
+
+The texture count itself is `final_version+0x1284d1`.
+
+Counters live in the BSS scratch past the font-page cache slots and the path
+buffer, guest `0x234a40` onward, addressed as `final_version+0x92c4d`. That
+range is zero-filled and unused by the original code, which is also why the
+production flush state sits there: `+0x00` page loads, `+0x04` page count at
+the last flush, `+0x08` reentrancy flag, `+0x20` texture count at the last
+flush. Historical debug layouts reused the same offsets with different
+meanings (`+0x00` small-alloc calls, `+0x04` BSI calls, `+0x08` BSI maximum
+end, `+0x0c` flush calls, `+0x10` page loads, `+0x14` free calls, `+0x18`
+maximum count seen, `+0x1c` last threshold printed, `+0x20` print reentrancy
+flag), so a new instrumentation patch must assign its fields clear of the
+production slots, for example from `+0x24` onward, rather than copying an old
+layout wholesale. In particular `+0x20` is production state now, not a free
+debug flag.
+
+Output goes through `host_debug_char`, which writes to stderr and therefore
+into the session log file. It is a host service entry: the character goes in
+`eax`, and it returns by popping the return address from the guest stack
+(`r11d`), like every translated call, so each call pushes its return label
+first:
+
+```asm
+sub r11d, 0x4
+mov dword [r11d], return_label
+jmp host_debug_char
+return_label:
+```
+
+The stub executes `fxsave64 [rsp+0x20]`, which requires 16-byte `rsp`
+alignment at the jump. Guest code runs with `rsp % 16 == 0` and translated
+code never touches `rsp`, so the alignment at any debug jump is decided
+entirely by the instrumentation's own native pushes and call return
+addresses along that path: count them per path, and pad with `sub rsp, 0x8`
+where the total is odd. This is not theoretical. The first two instrumented
+builds crashed at startup in the `fxsave64` (log `host_pc` in the stub,
+`eax=0xa`, `ebp='F'`) because the print path left `rsp % 16 == 8`; after that
+was padded, the BSI hook path still carried its own 8-byte skew and faulted
+the same way when loading a save. A print routine with 11 pushes plus
+`sub rsp, 0x8` (96 bytes total) keeps its inner jumps aligned. Because an
+alignment fault only fires on paths actually taken, smoke-test a trial build
+through startup, the first print, and a save load before handing it over.
+
+A workable log format is one hex line per event, for example
+`DBG P cnt=0abc max=0abc sm=00001234 bsi=00000123 bend=0abc fl=00000002
+pg=000000f2 fr=00001234`, with an event letter distinguishing page loads,
+flushes and threshold crossings (1000/2000/3000/3300/3390, by count or BSI
+end). Later trials instead printed one line per flush tier; the format is
+trial-local, but keep the raw counters in the line so runs stay comparable.
