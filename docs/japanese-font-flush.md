@@ -9,10 +9,12 @@ format and Maiko's handling of the patched executable are described in
 [Japanese patch support](japanese-patch.md).
 
 The starting point is that the texture pool has no slack for Japanese
-glyphs. Running the Japanese version under Maiko therefore requires actively
-managing the fixed-size table: glyph pages compete with area and menu
-textures for the same entries, so flushing cached pages and reloading them
-on demand is required housekeeping, not an optimization.
+glyphs. Glyph pages compete with area and menu textures for the same
+entries in the fixed 3400-entry table. The first countermeasure was
+flushing cached pages and reloading them on demand, described below. It
+has since been replaced by relocating the texture table into a larger
+16384-entry BSS table (see "Relocating the table"), and the flush trigger
+is retired.
 
 ## Why pages accumulate
 
@@ -215,3 +217,36 @@ pg=000000f2 fr=00001234`, with an event letter distinguishing page loads,
 flushes and threshold crossings (1000/2000/3000/3300/3390, by count or BSI
 end). Later trials instead printed one line per flush tier; the format is
 trial-local, but keep the raw counters in the line so runs stay comparable.
+
+## Relocating the table
+
+The flush trigger managed the symptom; the table itself is the constraint.
+The patcher now rewrites entry references in the generated assembly to a
+new 16384-entry table (`jp_tex_table`, its own BSS section) and raises the
+three capacity checks from 0xd48. Entry references are displacements in
+[table-0x7c, table+0x7c) with the index pre-multiplied by the 0x7c entry
+size; below-table displacements move only when indexed, because direct
+below-table references are the globals before the table (the count at
+loc_2CA2C4 stays). Direct and immediate references within eight entries of
+the base also move: the entry iterator at loc_BE4A0 starts from entry 1
+(loc_2CA344), and missing it split entry state between the tables and
+crashed at startup. The rewrite inventory (210 rewrites, 284 direct
+below-table references kept) is asserted so a changed translation fails
+the build instead of guessing.
+
+Two more sites needed care. The table must live in its own BSS section:
+appending the reservation to the data segment left the label past the
+section's raw size, where the linker truncated it. And the texture system
+clears count+table+trailing globals with one 0x66ee4-byte memset from
+loc_2CA2C4 at init and shutdown; that clear still covers only the old
+table region, so the patcher clears `jp_tex_table` alongside both
+memsets. Without it, relocated entries kept their state and data pointers
+at shutdown and a second free walk freed them again (invalid guest free
+at exit, found with `RG_TRACE_ALLOC`).
+
+With the flush trigger disabled, the temple conversation, bookstore menu
+save, fast travel after buying the Feather of Kana, and logbook
+scroll-back routes all pass and exit cleanly, so the flush trigger is
+retired rather than kept as a safety valve. The cave's own flush remains
+reachable through its built-in triggers (normal font load, freeing all
+fonts, one screen transition).

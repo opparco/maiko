@@ -120,6 +120,171 @@ fn split(input: &str, number: usize) -> Result<String> {
     Ok(output)
 }
 
+/// Move the 0x7c-byte texture entry table at loc_2CA2C8 (3400 entries,
+/// count at loc_2CA2C4) into a larger zero-filled table in its own BSS
+/// section, and raise the capacity checks from 0xd48 to 16384 entries.
+/// Entry references in the generated assembly are displacements in
+/// [table-0x7c, table+0x7c): the direct form is table+field with the
+/// index pre-multiplied by 0x7c in a register, and the sub-entry form is
+/// table-0x7c+field with (index+1)*0x7c in a register. Below-table
+/// displacements therefore only move when they are indexed; direct
+/// below-table references are the globals before the table (the count, a
+/// float, and their neighbours) and stay. Direct and immediate
+/// references within eight entries of the base also move: the entry
+/// iterator at loc_BE4A0 starts from entry 1 (loc_2CA344). The rewrite
+/// inventory is checked so a changed translation fails the build rather
+/// than guessing. Label definitions are left alone.
+fn relocate_texture_table(main: &str, files: &mut Files) -> Result<String> {
+    const TABLE: u32 = 0x2CA2C8;
+    const ENTRY: u32 = 0x7c;
+    const CAPACITY: u32 = 16384;
+    let label = regex(r"loc_([0-9A-F]{6})\b")?;
+    let indexed = regex(r"[a-z][a-z0-9]*\+$")?;
+    let mut rewrites = 0usize;
+    let mut kept_count = 0usize;
+    let mut process = |text: &str| -> Result<String> {
+        let mut output = String::with_capacity(text.len());
+        for line in text.split_inclusive('\n') {
+            // A definition line (`loc_2CA2C8:`) names the old table; keep it.
+            if let Some(caps) = label.captures(line) {
+                let addr = u32::from_str_radix(&caps[1], 16).unwrap_or(0);
+                if (TABLE - ENTRY..TABLE + ENTRY * 8).contains(&addr)
+                    && line[caps.get(0).unwrap().end()..].starts_with(':')
+                    && caps.get(0).unwrap().start() == 0
+                {
+                    output.push_str(line);
+                    continue;
+                }
+            }
+            let mut last = 0;
+            for caps in label.captures_iter(line) {
+                let whole = caps.get(0).unwrap();
+                let addr = u32::from_str_radix(&caps[1], 16).unwrap_or(0);
+                // Indexed displacements are entry fields, so they stay
+                // within one entry of the table base. Direct and immediate
+                // references can also name a whole early entry: loc_BE4A0
+                // initializes an entry iterator with loc_2CA344 (entry 1),
+                // which the one-entry range missed and left pointing at
+                // the old table, splitting the entry state.
+                if !(TABLE - ENTRY..TABLE + ENTRY * 8).contains(&addr) {
+                    continue;
+                }
+                let is_indexed = indexed.is_match(&line[..whole.start()]);
+                if is_indexed && addr >= TABLE + ENTRY {
+                    continue;
+                }
+                if addr < TABLE && !is_indexed {
+                    // Direct below-table references are globals that sit
+                    // before the table (the count at table-4, a float at
+                    // table-0x60, and their neighbours), not entry fields:
+                    // an entry field in this form would need the index in a
+                    // register. They stay where they are.
+                    kept_count += 1;
+                    continue;
+                }
+                output.push_str(&line[last..whole.start()]);
+                let offset = addr as i32 - TABLE as i32;
+                if offset == 0 {
+                    output.push_str("jp_tex_table");
+                } else {
+                    output.push_str(&format!("jp_tex_table{offset:+}"));
+                }
+                rewrites += 1;
+                last = whole.end();
+            }
+            output.push_str(&line[last..]);
+        }
+        Ok(output)
+    };
+    let mut main = process(main)?;
+    // The texture system clears count+table+trailing globals with one
+    // memset at init (loc_E7D68) and shutdown (loc_E7E4F):
+    // ebx=0x66ee4 bytes from loc_2CA2C4 through loc_3311A8. That clear
+    // still covers the old table region, so relocated entries kept
+    // their state and data pointers at shutdown and a second free walk
+    // freed them again (invalid guest free at exit). Clear the new
+    // table alongside, preserving the live registers; four native
+    // pushes keep rsp 16-byte aligned at host-service jumps inside
+    // the memset, and the guest call uses the guest stack.
+    if main.matches("mov ebx, 0x66ee4\n").count() != 2 {
+        return Err(format!(
+            "Texture table clear inventory changed: {} sites",
+            main.matches("mov ebx, 0x66ee4\n").count()
+        ));
+    }
+    // Split once: replacen in a loop would match the retained original
+    // line at the first site again and leave the shutdown site bare.
+    let mut parts = main.splitn(3, "mov ebx, 0x66ee4\n");
+    let head = parts.next().unwrap_or_default().to_owned();
+    let middle = parts.next().unwrap_or_default().to_owned();
+    let tail = parts.next().unwrap_or_default().to_owned();
+    let clear = |site: usize| {
+        format!(
+            "push rax\npush rcx\npush rdx\npush rbx\n\
+             mov ebx, {:#x}\nmov eax, jp_tex_table\nxor edx, edx\n\
+             sub r11d, 0x4\nmov dword [r11d], jp_tex_clear_done_{site}\n\
+             jmp loc_D50A9\njp_tex_clear_done_{site}:\n\
+             pop rbx\npop rdx\npop rcx\npop rax\n\
+             mov ebx, 0x66ee4\n",
+            CAPACITY * ENTRY
+        )
+    };
+    main = format!("{head}{}{middle}{}{tail}", clear(0), clear(1));
+    for number in [1, 3, 4, 5, 6, 7] {
+        let name = format!("seg{number:02}.inc");
+        if let Some(bytes) = files.get(&name).cloned() {
+            let text = std::str::from_utf8(&bytes)
+                .map_err(|_| format!("Invalid assembly encoding in {name}"))?;
+            let processed = process(text)?;
+            files.insert(name, processed.into_bytes());
+        }
+    }
+    if !(190..=240).contains(&rewrites) || !(250..=320).contains(&kept_count) {
+        return Err(format!(
+            "Texture table relocation inventory changed: {rewrites} rewrites, \
+             {kept_count} direct below-table references kept"
+        ));
+    }
+    for register in ["edi", "esi", "ebx"] {
+        let pattern = regex(&format!(r"cmp {register},\s*0xd48\b"))?;
+        if pattern.find_iter(&main).count() != 1 {
+            return Err(format!(
+                "Texture capacity check inventory changed: cmp {register},0xd48 x{}",
+                pattern.find_iter(&main).count()
+            ));
+        }
+        main = pattern
+            .replace(&main, format!("cmp {register},{CAPACITY:#x}").as_str())
+            .into_owned();
+    }
+    let seg06 = files
+        .get_mut("seg06.inc")
+        .ok_or("Missing seg06.inc for relocated texture table")?;
+    // The table lives in its own BSS section appended to seg06.inc.
+    // Appending resb to the data segment instead left the label past the
+    // section's raw size, where the linker truncated the reservation and
+    // entry writes landed in the following sections (startup crash on a
+    // corrupted entry pointer). Restore dseg06 afterward for whatever
+    // rgfx.asm includes next.
+    seg06.extend_from_slice(
+        format!(
+            "\n%ifidn __OUTPUT_FORMAT__, elf64\n\
+             section jptex nobits alloc write align=16\n\
+             %else\n\
+             section jptex bss align=16\n\
+             %endif\n\
+             jp_tex_table:\nresb {CAPACITY}*0x7c\n\
+             %ifidn __OUTPUT_FORMAT__, elf64\n\
+             section dseg06 progbits alloc noexec write align=4\n\
+             %else\n\
+             section dseg06 data align=4\n\
+             %endif\n"
+        )
+        .as_bytes(),
+    );
+    Ok(main)
+}
+
 pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
     let image = Image::load(bytes)?;
     for (name, value) in &mut files {
@@ -204,149 +369,13 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
             }
             main = main.replace(before, after);
         }
-        // Original: the cave caches every loaded font page (5 glyph
-        // textures each, use mask 0) and only flushes them when a normal
-        // font loads, which area transitions and dialogue do not trigger.
-        // Replacement: at the BSI loader entry (loc_E65E4, before the
-        // free-run search) and at the original font loader entry
-        // (loc_2822A, which the cave calls for each page load), flush the
-        // cached pages through the cave wrapper loc_13DF8A when the
-        // texture count (final_version+0x1284d1) is at least 2500. The
-        // font entry additionally requires at least 80 pages loaded
-        // since the last flush, so dialogue does not reload pages
-        // constantly; the BSI entry requires only one, because an area
-        // load (fast travel in particular) adds textures far faster
-        // than dialogue adds pages, and gating it on 80 pages left a
-        // burst unflushed when a flush had fired shortly before: the
-        // table filled and the game stopped with fxtex.c "Unable to
-        // open system file". The BSI entry alone does not cover bursts
-        // that load pages without an area load in between, such as
-        // scrolling back through the logbook after a long conversation,
-        // which is what the font entry covers. A page-load counter at
-        // the cave's load site suppresses repeats, so the per-file BSI
-        // calls do not flush repeatedly unless a page loads in between.
-        // Opening the inventory menu on the island stacks the menu
-        // textures, four normal fonts and 37 Japanese menu pages on
-        // the resident island set and fills the table during the menu
-        // page loads themselves (measured count 3398-3400 of 3400),
-        // so the font entry also flushes at a high-water tier: at
-        // least 3350 entries and 4 pages since the last flush. The
-        // menu pages then roll through the cache instead of
-        // accumulating past the capacity. The tier must not be much
-        // tighter: the count is a high-water mark that never drops,
-        // so a 3200-entry, 1-page tier fired on nearly every page
-        // load once reached (52,115 page reloads in one run, with
-        // glyphs repeating on screen), while 3350 entries and
-        // 4 pages kept the same fast-travel route at 332 reloads
-        // and a normal exit. The current font is restored to the
-        // saved base font first when it points at a JP page font,
-        // so it never dangles
-        // into freed memory. Counters live in BSS scratch past the
-        // font-page cache slots and the path buffer (guest 0x234a40
-        // onward, final_version+0x92c4d): +0x00 page loads, +0x04 page
-        // count at last flush, +0x08 reentrancy flag, +0x20 texture
-        // count at the last flush (growth gate below). Native pushes
-        // total 96 bytes, keeping rsp 16-byte aligned at host-service
-        // jumps inside the flush.
-        // The high-water tier also needs a growth gate. Instrumented
-        // trial builds measured the tier running away: on the
-        // town-gate to Arkay-temple route, opening the Escape menu
-        // stacked the count from 2500 to 3351, one entry past the
-        // tier threshold, and because the count is a high-water mark
-        // that never drops, the 3350/4 tier then fired every 4 page
-        // loads for the rest of the run (49,554 high-water flushes
-        // and 198,304 page opens, 165 unique, in about 295 seconds,
-        // with no small-alloc failures and no normal-tier flushes),
-        // freeing glyph pages mid-string and breaking the dialogue
-        // text. Raising the threshold cannot fix this: any route
-        // that crosses the new threshold by one entry runs away the
-        // same way. The gate therefore also requires the texture
-        // count to have grown by more than 16 entries since the
-        // last flush (four pages are 20 entries, so a real stack-up
-        // still fires), recorded at +0x20 by every entry (BSI,
-        // high-water and normal) with the count just before its
-        // flush. While the count is stable, page loads reuse the
-        // holes a flush freed and the tier stays quiet. The initial
-        // recorded count is 0, so the first high-water flush passes
-        // the gate naturally; the comparison is signed, so a count
-        // below the recorded one (not expected for a high-water
-        // mark) cannot pass either, and the next flush at any entry
-        // re-records the then-current count. The normal tier and
-        // the BSI entry are otherwise unchanged. With the gate, the
-        // temple route flushed once at the high-water tier and
-        // twice at the normal tier over 373 page opens, and the
-        // bookstore route stayed at 3211 entries with no high-water
-        // flush over 319 page opens, both with no broken glyphs.
-        // Effect: glyph pages stop accumulating against the fixed
-        // 3400-entry texture table; they reload on demand after a flush.
-        // The thresholds keep the flush rare enough that dialogue does
-        // not reload pages constantly, while still freeing glyph
-        // entries before area textures fill the table. The call must
-        // go through the wrapper, not the flush body loc_13DFB0
-        // directly: the body computes the slot-table start as
-        // esi-0x2800, and esi is only set by loc_13DED1, which the
-        // wrapper calls after saving the guest registers.
-        // Background and measurements: docs/japanese-font-flush.md.
-        let slot = |offset: u32| format!("final_version+{:#x}", 0x92c4d + offset);
-        let flush_check = |label: &str,
-                           prefix: &str,
-                           page_threshold: u32,
-                           count_threshold: u32,
-                           growth_gate: bool| {
-            let gate = if growth_gate {
-                format!(
-                    "mov eax, [final_version+0x1284d1]\nsub eax, [{last_count_addr}]\n\
-                     cmp eax, 16\njle {prefix}_done\n",
-                    last_count_addr = slot(0x20),
-                )
-            } else {
-                String::new()
-            };
-            format!(
-                "{label}:\npushfq\npush rax\npush rbx\npush rcx\npush rdx\n\
-                 push rsi\npush rdi\npush rbp\npush r8\npush r9\npush r10\nsub rsp, 0x8\n\
-                 cmp dword [final_version+0x92c55], 0x0\njne {prefix}_done\n\
-                 mov eax, [final_version+0x92c4d]\nsub eax, [final_version+0x92c51]\n\
-                 cmp eax, {page_threshold}\njb {prefix}_done\n\
-                 cmp dword [final_version+0x1284d1], {count_threshold}\njb {prefix}_done\n\
-                 {gate}\
-                 mov dword [final_version+0x92c55], 0x1\n\
-                 mov eax, [final_version+0x1284d1]\nmov [{last_count_addr}], eax\n\
-                 mov eax, [final_version+0x92c4d]\nmov [final_version+0x92c51], eax\n\
-                 mov eax, [final_version+0x5e8b1]\ntest eax, eax\nje {prefix}_call\n\
-                 cmp dword [eax+0x14], 0x4750504a\njne {prefix}_call\n\
-                 mov eax, [final_version+0x90c0d]\nmov [final_version+0x5e8b1], eax\n\
-                 {prefix}_call:\nsub r11d, 0x4\nmov dword [r11d], {prefix}_ret\n\
-                 jmp loc_13DF8A\n{prefix}_ret:\nmov dword [final_version+0x92c55], 0x0\n\
-                 {prefix}_done:\nadd rsp, 0x8\n\
-                 pop r10\npop r9\npop r8\npop rbp\npop rdi\npop rsi\npop rdx\n\
-                 pop rcx\npop rbx\npop rax\npopfq\n",
-                last_count_addr = slot(0x20),
-            )
-        };
-        for (before, after) in [
-            (
-                "jnz loc_13DF82\n".to_owned(),
-                "jnz loc_13DF82\ninc dword [final_version+0x92c4d]\n".to_owned(),
-            ),
-            (
-                "loc_E65E4:\n".to_owned(),
-                flush_check("loc_E65E4", "jp_area_flush", 1, 2500, false),
-            ),
-            (
-                "loc_2822A:\n".to_owned(),
-                flush_check("loc_2822A", "jp_font_flush_hi", 4, 3350, true)
-                    + &flush_check("jp_font_flush_entry", "jp_font_flush", 80, 2500, false),
-            ),
-        ] {
-            if main.matches(&before).count() != 1 {
-                return Err(format!(
-                    "Japanese flush inventory changed: {before:?} x{}",
-                    main.matches(&before).count()
-                ));
-            }
-            main = main.replacen(&before, &after, 1);
-        }
+        // The texture table is relocated into a larger BSS table and
+        // its capacity raised, so Japanese glyph pages no longer fill
+        // the fixed 3400-entry table. This replaces the font-page
+        // flush trigger that used to free cached pages at the BSI and
+        // font loader entries; the flush history and measurements are
+        // in docs/japanese-font-flush.md.
+        main = relocate_texture_table(&main, &mut files)?;
     }
     let raw_data = regex(r"(?m)^(?:db|dw|dd) ")?;
     for address in [0xd933c, 0xd93cc, 0xd945c, 0xd94ec, 0xd9578, 0xd9604] {
@@ -454,4 +483,62 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
         }
     }
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn synthetic_main() -> String {
+        let mut main = String::from(
+            "mov eax,[loc_2CA2C4]\n\
+             mov ebx,loc_2CA2C8\n\
+             mov dword [ebp-0x8], loc_2CA344\n\
+             mov eax,[ecx+loc_2CA2F0]\n\
+             mov eax,[edx+loc_2CA24C]\n\
+             cmp edi,0xd48\n\
+             cmp esi,0xd48\n\
+             cmp ebx,0xd48\n",
+        );
+        main.push_str("mov ebx, 0x66ee4\nSITE_BETWEEN\nmov ebx, 0x66ee4\n");
+        for _ in 0..200 {
+            main.push_str("mov eax,[ecx+loc_2CA2D4]\n");
+        }
+        for _ in 0..280 {
+            main.push_str("fcomp dword [loc_2CA268]\n");
+        }
+        main
+    }
+
+    #[test]
+    fn relocates_texture_table_references() {
+        let mut files = Files::new();
+        files.insert("seg06.inc".into(), b"loc_2CA2C8:\nresb 421600\n".to_vec());
+        let main = relocate_texture_table(&synthetic_main(), &mut files).unwrap();
+        assert!(main.contains("mov eax,[loc_2CA2C4]"), "count stays");
+        assert!(main.contains("mov ebx,jp_tex_table\n"));
+        assert!(main.contains("mov dword [ebp-0x8], jp_tex_table+124"));
+        assert!(main.contains("mov eax,[ecx+jp_tex_table+40]"));
+        assert!(main.contains("mov eax,[edx+jp_tex_table-124]"));
+        let clear0 = main.find("jp_tex_clear_done_0:").unwrap();
+        let between = main.find("SITE_BETWEEN").unwrap();
+        let clear1 = main.find("jp_tex_clear_done_1:").unwrap();
+        assert!(clear0 < between && between < clear1);
+        assert!(main.contains("cmp edi,0x4000"));
+        assert!(main.contains("cmp esi,0x4000"));
+        assert!(main.contains("cmp ebx,0x4000"));
+        assert!(!main.contains("loc_2CA2D4"));
+        let seg06 = String::from_utf8(files["seg06.inc"].clone()).unwrap();
+        assert!(seg06.contains("loc_2CA2C8:\nresb 421600"));
+        assert!(seg06.contains("section jptex"));
+    }
+
+    #[test]
+    fn keeps_direct_globals_below_table() {
+        let mut files = Files::new();
+        files.insert("seg06.inc".into(), Vec::new());
+        let main = synthetic_main() + "fcomp dword [loc_2CA268]\n";
+        let main = relocate_texture_table(&main, &mut files).unwrap();
+        assert!(main.contains("fcomp dword [loc_2CA268]"));
+    }
 }
