@@ -244,9 +244,39 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
         // into freed memory. Counters live in BSS scratch past the
         // font-page cache slots and the path buffer (guest 0x234a40
         // onward, final_version+0x92c4d): +0x00 page loads, +0x04 page
-        // count at last flush, +0x08 reentrancy flag. Native pushes
+        // count at last flush, +0x08 reentrancy flag, +0x20 texture
+        // count at the last flush (growth gate below). Native pushes
         // total 96 bytes, keeping rsp 16-byte aligned at host-service
         // jumps inside the flush.
+        // The high-water tier also needs a growth gate. Instrumented
+        // trial builds measured the tier running away: on the
+        // town-gate to Arkay-temple route, opening the Escape menu
+        // stacked the count from 2500 to 3351, one entry past the
+        // tier threshold, and because the count is a high-water mark
+        // that never drops, the 3350/4 tier then fired every 4 page
+        // loads for the rest of the run (49,554 high-water flushes
+        // and 198,304 page opens, 165 unique, in about 295 seconds,
+        // with no small-alloc failures and no normal-tier flushes),
+        // freeing glyph pages mid-string and breaking the dialogue
+        // text. Raising the threshold cannot fix this: any route
+        // that crosses the new threshold by one entry runs away the
+        // same way. The gate therefore also requires the texture
+        // count to have grown by more than 16 entries since the
+        // last flush (four pages are 20 entries, so a real stack-up
+        // still fires), recorded at +0x20 by every entry (BSI,
+        // high-water and normal) with the count just before its
+        // flush. While the count is stable, page loads reuse the
+        // holes a flush freed and the tier stays quiet. The initial
+        // recorded count is 0, so the first high-water flush passes
+        // the gate naturally; the comparison is signed, so a count
+        // below the recorded one (not expected for a high-water
+        // mark) cannot pass either, and the next flush at any entry
+        // re-records the then-current count. The normal tier and
+        // the BSI entry are otherwise unchanged. With the gate, the
+        // temple route flushed once at the high-water tier and
+        // twice at the normal tier over 373 page opens, and the
+        // bookstore route stayed at 3211 entries with no high-water
+        // flush over 319 page opens, both with no broken glyphs.
         // Effect: glyph pages stop accumulating against the fixed
         // 3400-entry texture table; they reload on demand after a flush.
         // The thresholds keep the flush rare enough that dialogue does
@@ -257,7 +287,21 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
         // esi-0x2800, and esi is only set by loc_13DED1, which the
         // wrapper calls after saving the guest registers.
         // Background and measurements: docs/japanese-font-flush.md.
-        let flush_check = |label: &str, prefix: &str, page_threshold: u32, count_threshold: u32| {
+        let slot = |offset: u32| format!("final_version+{:#x}", 0x92c4d + offset);
+        let flush_check = |label: &str,
+                           prefix: &str,
+                           page_threshold: u32,
+                           count_threshold: u32,
+                           growth_gate: bool| {
+            let gate = if growth_gate {
+                format!(
+                    "mov eax, [final_version+0x1284d1]\nsub eax, [{last_count_addr}]\n\
+                     cmp eax, 16\njle {prefix}_done\n",
+                    last_count_addr = slot(0x20),
+                )
+            } else {
+                String::new()
+            };
             format!(
                 "{label}:\npushfq\npush rax\npush rbx\npush rcx\npush rdx\n\
                  push rsi\npush rdi\npush rbp\npush r8\npush r9\npush r10\nsub rsp, 0x8\n\
@@ -265,7 +309,9 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
                  mov eax, [final_version+0x92c4d]\nsub eax, [final_version+0x92c51]\n\
                  cmp eax, {page_threshold}\njb {prefix}_done\n\
                  cmp dword [final_version+0x1284d1], {count_threshold}\njb {prefix}_done\n\
+                 {gate}\
                  mov dword [final_version+0x92c55], 0x1\n\
+                 mov eax, [final_version+0x1284d1]\nmov [{last_count_addr}], eax\n\
                  mov eax, [final_version+0x92c4d]\nmov [final_version+0x92c51], eax\n\
                  mov eax, [final_version+0x5e8b1]\ntest eax, eax\nje {prefix}_call\n\
                  cmp dword [eax+0x14], 0x4750504a\njne {prefix}_call\n\
@@ -274,7 +320,8 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
                  jmp loc_13DF8A\n{prefix}_ret:\nmov dword [final_version+0x92c55], 0x0\n\
                  {prefix}_done:\nadd rsp, 0x8\n\
                  pop r10\npop r9\npop r8\npop rbp\npop rdi\npop rsi\npop rdx\n\
-                 pop rcx\npop rbx\npop rax\npopfq\n"
+                 pop rcx\npop rbx\npop rax\npopfq\n",
+                last_count_addr = slot(0x20),
             )
         };
         for (before, after) in [
@@ -284,12 +331,12 @@ pub fn finish(bytes: &[u8], mut files: Files) -> Result<Files> {
             ),
             (
                 "loc_E65E4:\n".to_owned(),
-                flush_check("loc_E65E4", "jp_area_flush", 1, 2500),
+                flush_check("loc_E65E4", "jp_area_flush", 1, 2500, false),
             ),
             (
                 "loc_2822A:\n".to_owned(),
-                flush_check("loc_2822A", "jp_font_flush_hi", 4, 3350)
-                    + &flush_check("jp_font_flush_entry", "jp_font_flush", 80, 2500),
+                flush_check("loc_2822A", "jp_font_flush_hi", 4, 3350, true)
+                    + &flush_check("jp_font_flush_entry", "jp_font_flush", 80, 2500, false),
             ),
         ] {
             if main.matches(&before).count() != 1 {

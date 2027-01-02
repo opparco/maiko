@@ -103,6 +103,41 @@ reloaded pages 52,115 times and glyphs repeated on screen
 kept page reloads at 332 (79 unique pages) with a normal exit, where
 the 3300/8 tier had stopped at 285 reloads.
 
+The settled tier still had a runaway mode, found when dialogue glyphs
+started breaking at the Arkay temple without a crash. Instrumented trial
+builds measured it: on the town-gate to temple route, saving from the
+Escape menu just before entering stacked the count from 2500 to 3351, one
+entry past the tier threshold. Because the count is a high-water mark
+that never drops, the 3350/4 condition then stayed true for the rest of
+the run and the flush fired every 4 page loads, freeing glyph pages
+mid-string: 49,554 high-water flushes and 198,304 page opens (165
+unique) in about 295 seconds, with no small-alloc failures and no
+normal-tier flushes. The temple interior itself added nothing; the
+runaway had started at the menu save before entry. Raising the
+threshold cannot fix this, since any route that crosses the new
+threshold by one entry runs away the same way, and where the menu
+stack-up lands is route-dependent: the same save-then-enter pattern at
+the bookstore stopped at 3211 entries, short of the tier.
+
+The high-water tier therefore also requires growth: the texture count
+must have grown by more than 16 entries since the last flush. Every
+entry (BSI, high-water and normal) records the count just before its
+flush in the BSS scratch, and the tier compares against that record
+with a signed comparison. Four pages are 20 entries, so a real menu
+stack-up still fires; while the count is stable, page loads reuse the
+holes a flush freed and the tier stays quiet. The initial record is 0,
+so the first high-water flush passes naturally. The normal tier
+(2500 entries, 80 pages) and the BSI entry (2500 entries, 1 page) are
+unchanged. Measured with the gate on the reporting machine: the temple
+route flushed once at the high-water tier, during the menu stack-up,
+and twice at the normal tier during the conversation, over 373 page
+opens (162 unique); the bookstore conversation without a menu never
+reached even the 2500-entry condition over 197 page opens (159 unique),
+so the special vocabulary alone does not stack the table; and the
+bookstore route with a menu save stopped at 3211 entries with no
+high-water flush and three normal-tier flushes over 319 page opens
+(156 unique). No glyphs broke in any of the three runs.
+
 This trigger is specific to the Japanese image. The separate texture-table
 capacity guards in the small allocator and the residency scan apply to the
 original code generally. Build 5.0 and the macOS LLasm backend do not
